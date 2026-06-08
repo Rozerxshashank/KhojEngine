@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KhojEngine Search</title>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background-color: #f5f7fa; color: #333; max-width: 800px; margin: 0 auto; padding: 2rem; }
+        .search-container { background: white; padding: 2rem; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); margin-bottom: 2rem; }
+        .input-group { display: flex; gap: 1rem; margin-bottom: 1rem; flex-wrap: wrap; }
+        input[type="text"], input[type="password"] { flex: 1; padding: 0.75rem; border: 1px solid #ddd; border-radius: 4px; font-size: 1rem; min-width: 200px; }
+        select { padding: 0.75rem; border: 1px solid #ddd; border-radius: 4px; font-size: 1rem; background: white; }
+        button { padding: 0.75rem 1.5rem; background: #0066cc; color: white; border: none; border-radius: 4px; font-size: 1rem; cursor: pointer; transition: background 0.2s; white-space: nowrap; }
+        button:hover { background: #0052a3; }
+        .result-card { background: white; padding: 1.5rem; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); margin-bottom: 1rem; }
+        .result-title { margin: 0 0 0.5rem 0; color: #2c3e50; font-size: 1.25rem; }
+        .result-meta { font-size: 0.875rem; color: #666; margin-bottom: 0.75rem; }
+        .result-score { display: inline-block; background: #e8f4f8; color: #0066cc; padding: 0.25rem 0.5rem; border-radius: 4px; font-weight: bold; }
+        .similar-btn { background: #f0f0f0; color: #333; padding: 0.5rem 1rem; font-size: 0.875rem; margin-top: 1rem; }
+        .similar-btn:hover { background: #e0e0e0; }
+        #loader { display: none; text-align: center; color: #666; margin-bottom: 1rem; }
+        .pagination { display: flex; justify-content: center; gap: 1rem; margin-top: 2rem; display: none; }
+        .pagination button:disabled { background: #ccc; cursor: not-allowed; }
+    </style>
+</head>
+<body>
+    <h1>KhojEngine Explorer</h1>
+    
+    <div class="search-container">
+        <div class="input-group">
+            <input type="password" id="apiKeyInput" placeholder="Enter API Key (e.g. khoj_test_key_123)" onchange="saveApiKey()">
+        </div>
+        <div class="input-group">
+            <input type="text" id="searchInput" placeholder="Search across your documents..." onkeypress="if(event.key === 'Enter') { currentSkip = 0; performSearch(); }">
+            <select id="modeSelect">
+                <option value="hybrid">Hybrid</option>
+                <option value="semantic">Semantic</option>
+                <option value="keyword">Keyword</option>
+            </select>
+            <button onclick="currentSkip = 0; performSearch()">Search</button>
+        </div>
+    </div>
+
+    <div id="loader">Searching...</div>
+    <div id="results"></div>
+    <div class="pagination" id="paginationControls">
+        <button id="prevBtn" onclick="changePage(-1)">Previous</button>
+        <button id="nextBtn" onclick="changePage(1)">Next</button>
+    </div>
+
+    <script>
+        const API_URL = "/api/v1";
+        let currentSkip = 0;
+        const LIMIT = 10;
+
+        document.addEventListener("DOMContentLoaded", () => {
+            const savedKey = localStorage.getItem('khoj_api_key');
+            if (savedKey) {
+                document.getElementById('apiKeyInput').value = savedKey;
+            }
+        });
+
+        function saveApiKey() {
+            const key = document.getElementById('apiKeyInput').value;
+            localStorage.setItem('khoj_api_key', key);
+        }
+
+        function changePage(direction) {
+            currentSkip += (direction * LIMIT);
+            if (currentSkip < 0) currentSkip = 0;
+            performSearch();
+        }
+
+        function getApiKey() {
+            const key = document.getElementById('apiKeyInput').value;
+            if (!key) {
+                alert("Please enter an API Key first.");
+                throw new Error("Missing API Key");
+            }
+            saveApiKey();
+            return key;
+        }
+
+        async function performSearch() {
+            const query = document.getElementById('searchInput').value;
+            if (!query) return;
+
+            const mode = document.getElementById('modeSelect').value;
+            const resultsDiv = document.getElementById('results');
+            const paginationControls = document.getElementById('paginationControls');
+            
+            document.getElementById('loader').style.display = 'block';
+            resultsDiv.innerHTML = '';
+            paginationControls.style.display = 'none';
+
+            try {
+                const apiKey = getApiKey();
+                const response = await fetch(`${API_URL}/search`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-API-Key': apiKey
+                    },
+                    body: JSON.stringify({ query, mode, top_k: LIMIT, skip: currentSkip })
+                });
+
+                if (!response.ok) {
+                    throw new Error(`API Error: ${response.status}`);
+                }
+
+                const data = await response.json();
+                renderResults(data.results, query);
+                
+                // Pagination logic
+                paginationControls.style.display = 'flex';
+                document.getElementById('prevBtn').disabled = currentSkip === 0;
+                document.getElementById('nextBtn').disabled = data.results.length < LIMIT;
+                
+            } catch (error) {
+                if (error.message !== "Missing API Key") {
+                    resultsDiv.innerHTML = `<p style="color: red;">Error: ${error.message}</p>`;
+                }
+            } finally {
+                document.getElementById('loader').style.display = 'none';
+            }
+        }
+
+        async function findSimilar(docId) {
+            const resultsDiv = document.getElementById('results');
+            document.getElementById('loader').style.display = 'block';
+            resultsDiv.innerHTML = '';
+
+            try {
+                const apiKey = getApiKey();
+                const response = await fetch(`${API_URL}/recommend/item`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-API-Key': apiKey
+                    },
+                    body: JSON.stringify({ doc_id: docId, top_k: 5 })
+                });
+
+                if (!response.ok) {
+                    throw new Error(`API Error: ${response.status}`);
+                }
+
+                const data = await response.json();
+                renderResults(data.recommendations, `Similar to ${docId}`);
+            } catch (error) {
+                resultsDiv.innerHTML = `<p style="color: red;">Error: ${error.message}</p>`;
+            } finally {
+                document.getElementById('loader').style.display = 'none';
+            }
+        }
+
+        function renderResults(results, titleContext) {
+            const resultsDiv = document.getElementById('results');
+            
+            if (!results || results.length === 0) {
+                resultsDiv.innerHTML = '<p>No results found.</p>';
+                return;
+            }
+
+            results.forEach(item => {
+                const card = document.createElement('div');
+                card.className = 'result-card';
+                card.innerHTML = `
+                    <h3 class="result-title">${item.title}</h3>
+                    <div class="result-meta">
+                        <span class="result-score">Score: ${item.score.toFixed(3)}</span>
+                        <span> | ID: <small>${item.external_id}</small></span>
+                        <span> | Source: ${item.source}</span>
+                    </div>
+                    <p>${item.body.substring(0, 300)}${item.body.length > 300 ? '...' : ''}</p>
+                    <button class="similar-btn" onclick="findSimilar('${item.doc_id}')">Find Similar</button>
+                `;
+                resultsDiv.appendChild(card);
+            });
+        }
+    </script>
+</body>
+</html>

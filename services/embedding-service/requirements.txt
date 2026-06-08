@@ -1,0 +1,8 @@
+pydantic==2.5.2
+asyncpg==0.29.0
+confluent-kafka==2.3.0
+elasticsearch==8.11.0
+sentence-transformers
+torch
+aiohttp
+redis==5.0.1
